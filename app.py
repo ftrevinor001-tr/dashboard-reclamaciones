@@ -7,7 +7,7 @@
 #    - Cada folio se mide de extremo a extremo (recepción → nota de crédito)
 #      con 90 días como plazo total.
 #    - Un folio queda RESUELTO cuando se captura su NOTA DE CRÉDITO.
-#    - Cuarentena automática para folios ≤ $300 (30 días); al vencer se
+#    - Cuarentena automática para folios ≤ $300 (90 días); al vencer se
 #      liberan solos y ahí empiezan los 90 días.
 #    - Se agrega la pestaña "Notas de Crédito Pendientes" (medición: 20 días
 #      desde la fecha de recepción del reporte hasta el envío a admin).
@@ -133,7 +133,7 @@ DIAS_ALERTA_NC = 60                 # NC abierta > 60 días penaliza bono
 DIAS_POR_VENCER = 15      # ventana amarilla antes del vencimiento
 DIAS_POR_VENCER_NC = 5    # ventana amarilla para NC (plazo más corto)
 UMBRAL_CUARENTENA = 300.0
-DIAS_CUARENTENA = 30
+DIAS_CUARENTENA = 90
 
 MSG_VENCIDO = "RECLAMO VENCIDO SIN DEFINICIÓN, ENVIAR A DESTRUCCIÓN"
 
@@ -471,6 +471,18 @@ def cargar_datos(ruta: str, _version: int) -> dict:
         m_cuar = (g[COL_G_ESTADO] == ESTADO_CUARENTENA) & (g[COL_G_CUAR_INICIO].isna())
         g.loc[m_cuar, COL_G_CUAR_INICIO] = pd.Timestamp(hoy_mx())
         g.loc[m_cuar, COL_G_CUAR_FIN] = pd.Timestamp(hoy_mx() + timedelta(days=DIAS_CUARENTENA))
+
+        # Migración: recalcular CUAR FIN para TODOS los folios en cuarentena
+        # usando el plazo actual de DIAS_CUARENTENA. Esto se hace al cargar
+        # para que un cambio de constante (ej. 30→90 días) se aplique a los
+        # folios ya guardados con el plazo viejo, sin requerir recapturar
+        # nada manualmente.
+        m_recalc = ((g[COL_G_ESTADO] == ESTADO_CUARENTENA) &
+                     (g[COL_G_CUAR_INICIO].notna()))
+        if m_recalc.any():
+            g.loc[m_recalc, COL_G_CUAR_FIN] = (
+                g.loc[m_recalc, COL_G_CUAR_INICIO] +
+                pd.Timedelta(days=DIAS_CUARENTENA))
 
         # Autoliberar cuarentenas vencidas: pasan a Activo y su reloj de 90d
         # arranca AHORA (se ajusta FECHA RECEPCION al fin de cuarentena).
